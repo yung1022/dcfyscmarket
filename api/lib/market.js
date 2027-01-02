@@ -81,11 +81,11 @@ function gaussianNoise() {
 // Ornstein-Uhlenbeck process: dA = theta * (mu - A) dt + sigma dW.
 // The stock's activity is the mean-reverting state, and the stock's
 // volatility is the diffusion (shock) term. One tick = one time step.
-const OU_MEAN_REVERSION = 0.12; // theta: pull back toward the long-run mean
+const OU_MEAN_REVERSION = 0.25; // theta: pull back toward the long-run mean
 // Nonlinear reversion: pumped/dumped activity (|A| near 1) reverts much faster
 // than quiet activity, so a channel cannot be held at an extreme by repeated
 // trades. Effective theta = OU_MEAN_REVERSION * (1 + OU_PUMP_REVERSION * A^2).
-const OU_PUMP_REVERSION = 4;
+const OU_PUMP_REVERSION = 9;
 const OU_LONG_RUN_MEAN = 0;     // mu: activity reverts to neutral
 const OU_DT = 1;                // time step per tick
 // stock.volatility is a *price* volatility (~0.006-0.022 per tick). The OU state
@@ -117,8 +117,9 @@ function computeTradeImpact(stock, sharesToTrade) {
   const price = Number(stock.price) || 0;
   const marketCap = parseMarketCap(stock.marketCap) || price * 1e6;
   // Liquidity depth: 0.05% of market cap worth of shares.
-  const liquidityShares = Math.max(marketCap / Math.max(price, 0.0001) * 0.0005, 1000);
-  return clamp(sharesToTrade / liquidityShares, 0, 1);
+  const liquidityShares = Math.max(marketCap / Math.max(price, 0.0001) * 0.002, 1000);
+  // Player impact is deliberately weak: quarter-strength, hard-capped per order.
+  return clamp(sharesToTrade / liquidityShares, 0, 1) * 0.25;
 }
 
 // Gradual price momentum converts channel activity into a small per-tick
@@ -229,7 +230,7 @@ function buildHistoryUpdate(stock, nextPrice) {
 // converts that activity into a small directional drift that fades as the
 // channel decays. Scaled by the SAME liquidity depth the trade impact uses, so
 // the total drift a whale can buy is bounded by the depth they consumed.
-const MOMENTUM_DRIFT_SCALE = 0.006;   // max per-tick drift at |activity| = 1
+const MOMENTUM_DRIFT_SCALE = 0.002;   // max per-tick drift at |activity| = 1
 const MOMENTUM_LIQUIDITY_FLOOR = 5e8; // damping reference cap
 const MOMENTUM_MIN_LIQUIDITY_FACTOR = 0.1; // even mega-caps keep some drift
 
@@ -455,7 +456,7 @@ export function placeTrade({ userId = 'demo', symbol, action, quantity }) {
   // The pushed activity instead feeds a small per-tick momentum drift in
   // computeTickPrice, which fades as the OU step decays the channel.
   const rawActivity = normalizeActivity(stock.stockActivity);
-  const target = action === 'buy' ? ACTIVITY_MAX : ACTIVITY_MIN;
+  const target = action === 'buy' ? 0.6 : -0.6; // trades alone can never pin activity at +-1
   // Blend factor: full liquidity-consumed order fully commits toward target.
   const updatedActivity = rawActivity + (target - rawActivity) * impact;
   stock.stockActivity = normalizeActivity(updatedActivity);
