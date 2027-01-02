@@ -2,6 +2,7 @@ const elements = {
   channelList: document.getElementById('stockList'),
   marketTableBody: document.getElementById('marketTableBody'),
   selectedChannel: document.getElementById('selectedCompany'),
+  loginButton: document.querySelector(".login-button span"),
   selectedSymbol: document.getElementById('selectedSymbol'),
   selectedChange: document.getElementById('selectedChange'),
   selectedPrice: document.getElementById('selectedPrice'),
@@ -20,6 +21,13 @@ const elements = {
   positionsList: document.getElementById('positionsList'),
   marketStatusText: document.getElementById('marketStatusText'),
   marketTickButton: document.getElementById('refreshButton'),
+};
+
+const mainChart = echarts.init(elements.priceChart);
+const miniCharts = {
+  miniChart10: echarts.init(document.getElementById('miniChart10')),
+  miniChart50: echarts.init(document.getElementById('miniChart50')),
+  miniChart100: echarts.init(document.getElementById('miniChart100'))
 };
 
 let stocks = [];
@@ -189,19 +197,58 @@ function renderPriceChart(history) {
     values.push(0, 0);
   }
 
-  const minimum = Math.min(...values);
-  const maximum = Math.max(...values);
-  const range = maximum - minimum || 1;
-  const points = values.map((value, index) => {
-    const x = values.length === 1 ? 380 : (index / (values.length - 1)) * 760;
-    const y = 220 - ((value - minimum) / range) * 200;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  const line = points.map((point, index) => `${index ? 'L' : 'M'} ${point}`).join(' ');
-  const area = `${line} L 760,240 L 0,240 Z`;
-  const exactPrice = values[values.length - 1];
-
-  elements.priceChart.innerHTML = `<defs><linearGradient id="lineGradient" x1="0" x2="1"><stop offset="0%" stop-color="#25c98a"/><stop offset="100%" stop-color="#66e0b0"/></linearGradient><linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#25c98a" stop-opacity=".26"/><stop offset="100%" stop-color="#25c98a" stop-opacity="0"/></linearGradient></defs><path class="chart-area" d="${area}"/><path class="chart-line" d="${line}"/><text x="12" y="24" fill="#eaf4ff" font-size="16" font-weight="700">$${exactPrice}</text>`;
+  mainChart.setOption({
+    animationDuration: 250,
+    grid: { top: 44, right: 16, bottom: 12, left: 16 },
+    graphic: [{
+      type: 'text',
+      left: 16,
+      top: 12,
+      style: {
+        text: formatMoney(values[values.length - 1]),
+        fill: '#eaf4ff',
+        font: '700 16px Inter, sans-serif'
+      }
+    }],
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: '#101d2a',
+      borderColor: 'rgba(127, 163, 194, 0.3)',
+      textStyle: { color: '#eaf4ff' },
+      formatter: (items) => formatMoney(items[0].value)
+    },
+    xAxis: {
+      type: 'category',
+      data: values.map((_, index) => index + 1),
+      boundaryGap: false,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { show: false },
+      splitLine: { show: false }
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitNumber: 4,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { show: false },
+      splitLine: { lineStyle: { color: 'rgba(127, 163, 194, 0.12)' } }
+    },
+    series: [{
+      type: 'line',
+      data: values,
+      smooth: false,
+      showSymbol: false,
+      lineStyle: { color: '#45d9a0', width: 3 },
+      areaStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: 'rgba(37, 201, 138, 0.26)' },
+          { offset: 1, color: 'rgba(37, 201, 138, 0)' }
+        ])
+      }
+    }]
+  }, true);
 }
 
 function renderMiniCharts(stock) {
@@ -212,24 +259,31 @@ function renderMiniCharts(stock) {
   ];
 
   map.forEach(([id, series]) => {
-    const chart = document.getElementById(id);
-    if (!chart) return;
+    const chart = miniCharts[id];
     const values = (series || []).map(Number).filter(Number.isFinite);
     if (values.length < 2) {
-      chart.innerHTML = '<path class="chart-line" d=""/>';
+      chart.clear();
       return;
     }
 
-    const minimum = Math.min(...values);
-    const maximum = Math.max(...values);
-    const range = maximum - minimum || 1;
-    const points = values.map((value, index) => {
-      const x = (index / (values.length - 1)) * 760;
-      const y = 220 - ((value - minimum) / range) * 200;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    const line = points.map((point, index) => `${index ? 'L' : 'M'} ${point}`).join(' ');
-    chart.innerHTML = `<path class="chart-line" d="${line}"/>`;
+    chart.setOption({
+      animationDuration: 250,
+      grid: { top: 4, right: 2, bottom: 4, left: 2 },
+      xAxis: {
+        type: 'category',
+        data: values.map((_, index) => index + 1),
+        boundaryGap: false,
+        show: false
+      },
+      yAxis: { type: 'value', scale: true, show: false },
+      series: [{
+        type: 'line',
+        data: values,
+        smooth: false,
+        showSymbol: false,
+        lineStyle: { color: '#45d9a0', width: 2 }
+      }]
+    }, true);
   });
 }
 
@@ -325,6 +379,10 @@ async function submitTrade(action) {
 elements.buyBtn.addEventListener('click', () => submitTrade('buy'));
 elements.sellBtn.addEventListener('click', () => submitTrade('sell'));
 elements.marketTickButton.addEventListener('click', triggerRefresh);
+window.addEventListener('resize', () => {
+  mainChart.resize();
+  Object.values(miniCharts).forEach((chart) => chart.resize());
+});
 
 // Interval tab switching: which sampled series feeds the main chart.
 document.getElementById('chartTabs').addEventListener('click', (event) => {
